@@ -14,12 +14,29 @@ from reportlab.pdfgen import canvas
 
 
 APP_TITLE = "SECRETARIA MAANAIM - Sistema de Controle Patrimonial"
+DEFAULT_USER = "Admin"
+APP_DIR_NAME = "SecretariaMaanaim"
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "patrimonio.db"
-ANEXOS_DIR = BASE_DIR / "anexos"
-EXPORT_PDF_DIR = BASE_DIR / "exports" / "pdf"
-EXPORT_XLSX_DIR = BASE_DIR / "exports" / "excel"
-TERMOS_DIR = BASE_DIR / "termos"
+
+
+def resolve_data_dir():
+    override = os.getenv("APP_IGREJA_DATA_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    if os.name == "nt":
+        root = os.getenv("LOCALAPPDATA") or os.getenv("APPDATA")
+        if root:
+            return Path(root) / APP_DIR_NAME
+        return Path.home() / "AppData" / "Local" / APP_DIR_NAME
+    return BASE_DIR
+
+
+DATA_DIR = resolve_data_dir()
+DB_PATH = DATA_DIR / "patrimonio.db"
+ANEXOS_DIR = DATA_DIR / "anexos"
+EXPORT_PDF_DIR = DATA_DIR / "exports" / "pdf"
+EXPORT_XLSX_DIR = DATA_DIR / "exports" / "excel"
+TERMOS_DIR = DATA_DIR / "termos"
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "pdf", "doc", "docx", "xls", "xlsx"}
 ORIGENS = ["Compra", "Doação", "Transferência"]
@@ -39,7 +56,7 @@ def get_conn():
 
 
 def init_dirs():
-    for p in [ANEXOS_DIR, EXPORT_PDF_DIR, EXPORT_XLSX_DIR, TERMOS_DIR]:
+    for p in [DATA_DIR, ANEXOS_DIR, EXPORT_PDF_DIR, EXPORT_XLSX_DIR, TERMOS_DIR]:
         p.mkdir(parents=True, exist_ok=True)
 
 
@@ -338,7 +355,7 @@ def get_historico(patrimonio_id):
 
 def get_dashboard_data():
     conn = get_conn()
-    total_bens = conn.execute("SELECT COUNT(*) AS total FROM patrimonios").fetchone()["total"]
+    total_bens = conn.execute("SELECT COUNT(*) AS total FROM patrimonios WHERE status != 'baixado'").fetchone()["total"]
     valor_total = conn.execute("SELECT COALESCE(SUM(valor), 0) AS total FROM patrimonios WHERE status != 'baixado'").fetchone()["total"]
     total_transferencias = conn.execute("SELECT COUNT(*) AS total FROM transferencias").fetchone()["total"]
     total_baixas = conn.execute("SELECT COUNT(*) AS total FROM baixas").fetchone()["total"]
@@ -352,7 +369,7 @@ def get_dashboard_data():
         conn,
     )
     por_estado = pd.read_sql_query(
-        "SELECT estado_conservacao, COUNT(*) AS total FROM patrimonios GROUP BY estado_conservacao ORDER BY total DESC",
+        "SELECT estado_conservacao, COUNT(*) AS total FROM patrimonios WHERE status != 'baixado' GROUP BY estado_conservacao ORDER BY total DESC",
         conn,
     )
     por_ano = pd.read_sql_query(
@@ -762,6 +779,41 @@ def styled_header():
         [data-testid="stSidebar"] * {color: white !important;}
         .stMetric {background: white; padding: 12px; border-radius: 16px; box-shadow: 0 3px 12px rgba(0,0,0,0.08);}
         div[data-testid="stDataFrame"] {background: white; border-radius: 16px; padding: 6px;}
+        .top-nav-label {
+            margin: 0.2rem 0 0.35rem 0.1rem;
+            color: #355070;
+            font-size: 0.86rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+        }
+        div[data-testid="stSegmentedControl"] {
+            background: linear-gradient(180deg, #ffffff 0%, #f7faff 100%);
+            border: 1px solid #dbe5f2;
+            border-radius: 16px;
+            padding: 0.45rem;
+            box-shadow: 0 8px 24px rgba(16, 37, 66, 0.08);
+            margin-bottom: 0.9rem;
+        }
+        div[data-testid="stSegmentedControl"] [role="radiogroup"] {
+            gap: 0.35rem;
+            flex-wrap: wrap;
+        }
+        div[data-testid="stSegmentedControl"] [role="radio"] {
+            border-radius: 999px !important;
+            border: 1px solid #d6e1f3 !important;
+            background: #f3f7ff !important;
+            color: #1f3a5a !important;
+            font-weight: 600 !important;
+            padding: 0.35rem 0.95rem !important;
+            transition: all 0.2s ease;
+        }
+        div[data-testid="stSegmentedControl"] [role="radio"][aria-checked="true"] {
+            background: linear-gradient(90deg, #1f4e79 0%, #2c6da4 100%) !important;
+            border-color: #1f4e79 !important;
+            color: #ffffff !important;
+            box-shadow: 0 6px 14px rgba(31, 78, 121, 0.28);
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -1045,13 +1097,11 @@ def page_configuracoes(usuario):
         categorias = st.text_area("Categorias (uma por linha)", value="\n".join(get_config("categorias", as_json=True)))
         setores = st.text_area("Setores (um por linha)", value="\n".join(get_config("setores", as_json=True)))
         responsaveis = st.text_area("Responsáveis (um por linha)", value="\n".join(get_config("responsaveis", as_json=True)))
-        usuarios = st.text_area("Usuários do sistema (um por linha)", value="\n".join(get_config("usuarios", as_json=True)))
         if st.button("Salvar configurações"):
             save_config("igreja_nome", igreja_nome)
             save_config("categorias", [x.strip() for x in categorias.splitlines() if x.strip()], is_json=True)
             save_config("setores", [x.strip() for x in setores.splitlines() if x.strip()], is_json=True)
             save_config("responsaveis", [x.strip() for x in responsaveis.splitlines() if x.strip()], is_json=True)
-            save_config("usuarios", [x.strip() for x in usuarios.splitlines() if x.strip()], is_json=True)
             st.success("Configurações salvas.")
 
     with tab2:
@@ -1066,15 +1116,16 @@ def page_configuracoes(usuario):
 def main():
     init_db()
     styled_header()
+    usuario = DEFAULT_USER
 
-    usuarios = get_config("usuarios", as_json=True)
-    with st.sidebar:
-        st.markdown("## Menu")
-        usuario = st.selectbox("Usuário", usuarios if usuarios else ["Admin"])
-        page = st.radio(
-            "Navegação",
-            ["Dashboard", "Patrimônio", "Entrada", "Transferência", "Baixa", "Relatórios", "Configurações"],
-        )
+    st.markdown('<div class="top-nav-label">Menu principal</div>', unsafe_allow_html=True)
+    page = st.segmented_control(
+        "Navegação",
+        ["Dashboard", "Patrimônio", "Entrada", "Transferência", "Baixa", "Relatórios", "Configurações"],
+        default="Dashboard",
+        key="main_nav",
+        label_visibility="collapsed",
+    )
 
     if page == "Dashboard":
         page_dashboard()

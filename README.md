@@ -69,3 +69,31 @@ O navegador abrirá automaticamente com a aplicação.
 - Empacotamento em `.exe`
 - Impressão direta de etiquetas patrimoniais
 - QR Code por item
+
+## Gerar executável e instalador no Windows
+
+### 1. Gerar o executável
+
+Na pasta do projeto, execute:
+
+```bat
+build_windows.bat
+```
+
+Isso cria o executável em `dist\app.exe`.
+
+### 2. Gerar o instalador
+
+Instale o Inno Setup e abra o arquivo `installer.iss`.
+
+Depois clique em **Build > Compile**.
+
+O instalador final será gerado na pasta `output\`.
+
+### 3. Onde os dados ficam salvos no Windows
+
+Ao instalar no Windows, o sistema passa a salvar banco, anexos, termos e exportações em:
+
+```text
+%LOCALAPPDATA%\SecretariaMaanaim
+```
